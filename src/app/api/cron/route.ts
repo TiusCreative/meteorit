@@ -359,7 +359,7 @@ async function rebuildR2ApodHistoryCache() {
     if (runMeteorites) {
       const settings = await getGlobalSettings();
       // Batasi 1-2 per eksekusi cron agar tidak melampaui timeout Edge Runtime
-      const limit = Math.min(settings.encyclopediaCronLimit || 1, 2);
+      const limit = Math.min(settings.encyclopediaCronLimit || 3, 5);
 
       try {
         // Fetch NASA API with random offset (0 to 30000) and a 6-second timeout signal
