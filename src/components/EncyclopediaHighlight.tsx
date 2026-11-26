@@ -157,7 +157,7 @@ export default function EncyclopediaHighlight({ initialData }: EncyclopediaHighl
                 ) : isIframeVideo ? (
                   <div className="w-full h-full aspect-video">
                     <iframe
-                      src={data.image_url}
+                      src={mediaUrl}
                       title={title || 'NASA APOD Video'}
                       className="w-full h-full border-0"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

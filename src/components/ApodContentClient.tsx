@@ -198,7 +198,7 @@ export default function ApodContentClient({ initialApod, initialTitle, initialEx
               ) : isIframeVideo ? (
                 <div className="aspect-video w-full">
                   <iframe
-                    src={getEmbedUrl(apod.image_url)}
+                    src={getEmbedUrl(mediaUrl)}
                     title={currentTitle || 'NASA APOD Video'}
                     className="w-full h-full border-0"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

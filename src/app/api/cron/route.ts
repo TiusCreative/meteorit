@@ -1,6 +1,6 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { uploadToR2 } from '@/lib/r2Client';
+import { uploadToR2, fetchJsonFromR2 } from '@/lib/r2Client';
 import { adminDb } from '@/lib/firebaseAdmin';
 import { sendTelegramMessage } from '@/lib/telegram';
 import { sendBroadcastNotification } from '@/lib/notifications';
@@ -541,30 +541,27 @@ Tuliskan langsung dalam format markdown yang rapi tanpa kata pengantar tambahan.
       processedMeteoritesCount = processedMeteorites.length;
 
       // Merge meteorit yang baru diproses dengan R2 catalog yang sudah ada (preserve image_url lama)
-      // rebuildR2MeteoritesCache() kini baca R2 existing dulu → merge → update R2 & D1
       if (processedMeteorites.length > 0) {
-        const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || 'https://cdn.meteorit.my.id';
         try {
-          const catalogRes = await fetch(`${R2_PUBLIC_URL}/data/meteorites/catalog.json?_t=${Date.now()}`, {
-            signal: AbortSignal.timeout(5000)
-          });
-          if (catalogRes.ok) {
-            const existing = await catalogRes.json() as any[];
-            const existingMap = new Map(existing.map((m: any) => [String(m.id), m]));
-            // Merge: data baru override data lama (tapi image_url baru LEBIH PRIORITAS)
-            for (const met of processedMeteorites) {
-              existingMap.set(String(met.id), met);
-            }
-            const merged = Array.from(existingMap.values());
-            await uploadToR2('data/meteorites/catalog.json', JSON.stringify(merged, null, 2), 'application/json');
-            console.log(`[Cron] Merged catalog: ${merged.length} total meteorites in R2`);
-          } else {
-            // Jika R2 catalog belum ada, buat baru dari processedMeteorites
-            await uploadToR2('data/meteorites/catalog.json', JSON.stringify(processedMeteorites, null, 2), 'application/json');
+          let existing = await fetchJsonFromR2<any[]>('data/meteorites/catalog.json');
+          if (!Array.isArray(existing) || existing.length === 0) {
+            try {
+              const { queryD1 } = await import('@/lib/d1Client');
+              const d1Res = await queryD1('SELECT * FROM meteorites');
+              if (d1Res?.results?.length) {
+                existing = d1Res.results as any[];
+              }
+            } catch {}
           }
+          const existingMap = new Map((Array.isArray(existing) ? existing : []).map((m: any) => [String(m.id), m]));
+          for (const met of processedMeteorites) {
+            existingMap.set(String(met.id), met);
+          }
+          const merged = Array.from(existingMap.values());
+          await uploadToR2('data/meteorites/catalog.json', JSON.stringify(merged, null, 2), 'application/json');
+          console.log(`[Cron] Merged catalog: ${merged.length} total meteorites in R2 (+${processedMeteorites.length} processed)`);
         } catch (mergeErr) {
-          console.warn('[Cron] Gagal merge catalog R2, rebuild ulang:', mergeErr);
-          await rebuildR2MeteoritesCache();
+          console.error('[Cron] Gagal merge catalog R2:', mergeErr);
         }
       } else {
         // Tidak ada meteorit baru: rebuild dari R2/D1 existing (preserve semua image_url)
