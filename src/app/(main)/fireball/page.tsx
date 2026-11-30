@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { adminDb } from '@/lib/firebaseAdmin';
 import { fetchJsonFromR2 } from '@/lib/r2Client';
+import { fetchCategoryPostsFromD1 } from '@/lib/d1Articles';
 import FireballListClient from '@/components/FireballListClient';
 import JsonLd from '@/components/JsonLd';
 import { generateBreadcrumbSchema, generateDatasetSchema } from '@/lib/seoSchemas';
@@ -27,14 +28,22 @@ interface BlogPost {
 export default async function FireballPage() {
   let posts: BlogPost[] = [];
 
-  // 1. Fetch data/blog/posts.json via authenticated R2 S3 SDK
-  try {
-    const data = await fetchJsonFromR2<BlogPost[]>('data/blog/posts.json');
-    if (Array.isArray(data) && data.length > 0) {
-      posts = data.filter((p: BlogPost) => p.category === 'Bola Api & Fireball' || p.category === 'Fireball' || p.category === 'Bola Api');
+  // 1. Prioritas: Cloudflare D1 (ringan, hindari parse 8.8MB posts.json)
+  const d1Posts = await fetchCategoryPostsFromD1({
+    includeCategories: ['Bola Api & Fireball', 'Fireball', 'Bola Api'],
+    limit: 120,
+  });
+  if (d1Posts) {
+    posts = d1Posts;
+  } else {
+    try {
+      const data = await fetchJsonFromR2<BlogPost[]>('data/blog/posts.json');
+      if (Array.isArray(data) && data.length > 0) {
+        posts = data.filter((p: BlogPost) => p.category === 'Bola Api & Fireball' || p.category === 'Fireball' || p.category === 'Bola Api');
+      }
+    } catch (err) {
+      console.warn("[Fireball List] Gagal fetch R2, mencoba Firestore...", err);
     }
-  } catch (err) {
-    console.warn("[Fireball List] Gagal fetch R2 S3, mencoba Firestore...", err);
   }
 
   // 2. Fallback ke Firestore jika R2 kosong

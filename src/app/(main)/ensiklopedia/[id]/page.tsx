@@ -46,19 +46,8 @@ export async function generateMetadata({ params }: { params: { id: string } }) {
 
 async function getMeteorite(id: string): Promise<Meteorite | null> {
   const targetId = String(id);
-  // 1. Coba dari R2
-  try {
-    const res = await fetch(`${R2_URL}/data/meteorites/catalog.json?t=${Date.now()}`);
-    if (res.ok) {
-      const catalog: Meteorite[] = await res.json();
-      const matched = catalog.find(m => String(m.id) === targetId || (m.name && m.name.toLowerCase() === targetId.toLowerCase()));
-      if (matched) return matched;
-    }
-  } catch (err) {
-    console.warn("Failed to fetch meteorite from R2 catalog, trying D1/Firestore...", err);
-  }
 
-  // 2. Fallback ke Cloudflare D1
+  // 1. Prioritas: Cloudflare D1 (1 row query <1ms CPU, hindari parse 1MB catalog.json)
   try {
     const { queryD1 } = await import('@/lib/d1Client');
     const d1Res = await queryD1('SELECT * FROM meteorites WHERE id = ? OR LOWER(name) = ? LIMIT 1', [targetId, targetId.toLowerCase()]);
@@ -81,7 +70,21 @@ async function getMeteorite(id: string): Promise<Meteorite | null> {
       };
     }
   } catch (d1Err) {
-    console.warn("Failed to read meteorite from D1 fallback, trying Firestore...", d1Err);
+    console.warn("Failed to read meteorite from D1, trying R2 catalog...", d1Err);
+  }
+
+  // 2. Fallback ke R2 catalog (cached via CDN)
+  try {
+    const res = await fetch(`${R2_URL}/data/meteorites/catalog.json`, {
+      next: { revalidate: 300 },
+    } as RequestInit);
+    if (res.ok) {
+      const catalog: Meteorite[] = await res.json();
+      const matched = catalog.find(m => String(m.id) === targetId || (m.name && m.name.toLowerCase() === targetId.toLowerCase()));
+      if (matched) return matched;
+    }
+  } catch (err) {
+    console.warn("Failed to fetch meteorite from R2 catalog, trying Firestore...", err);
   }
 
   // 3. Fallback ke Firestore (Kueri Dokumen ID)

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { adminDb } from '@/lib/firebaseAdmin';
 import { getAbsoluteUrl } from '@/lib/siteUrl';
 import { fetchJsonFromR2 } from '@/lib/r2Client';
+import { fetchCategoryPostsFromD1 } from '@/lib/d1Articles';
 import MarsListClient from '@/components/MarsListClient';
 
 export const dynamic = 'force-dynamic';
@@ -49,14 +50,19 @@ import { generateBreadcrumbSchema } from '@/lib/seoSchemas';
 export default async function MarsPage() {
   let posts: MarsArticle[] = [];
 
-  // 1. Fetch data/blog/posts.json via authenticated R2 S3 SDK
-  try {
-    const data = await fetchJsonFromR2<MarsArticle[]>('data/blog/posts.json');
-    if (Array.isArray(data) && data.length > 0) {
-      posts = data.filter((p: any) => p.category === 'Planet Mars');
+  // 1. Prioritas: Cloudflare D1 (ringan, hindari parse 8.8MB posts.json)
+  const d1Posts = await fetchCategoryPostsFromD1({ includeCategories: ['Planet Mars'], limit: 120 });
+  if (d1Posts) {
+    posts = d1Posts;
+  } else {
+    try {
+      const data = await fetchJsonFromR2<MarsArticle[]>('data/blog/posts.json');
+      if (Array.isArray(data) && data.length > 0) {
+        posts = data.filter((p: any) => p.category === 'Planet Mars');
+      }
+    } catch (err) {
+      console.warn("[Mars List] Gagal fetch R2, mencoba Firestore...", err);
     }
-  } catch (err) {
-    console.warn("[Mars List] Gagal fetch R2 S3, mencoba Firestore...", err);
   }
 
   // 2. Fallback ke Firestore jika R2 kosong

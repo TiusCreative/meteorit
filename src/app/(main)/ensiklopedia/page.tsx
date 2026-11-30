@@ -33,9 +33,11 @@ interface Meteorite {
 export default async function EncyclopediaPage() {
   let meteorites: Meteorite[] = [];
 
-  // 1. Coba dari R2
+  // 1. Coba dari R2 (gunakan CDN cache 5 menit agar tidak kena Worker CPU limit)
   try {
-    const res = await fetch(`${R2_URL}/data/meteorites/catalog.json?t=${Date.now()}`);
+    const res = await fetch(`${R2_URL}/data/meteorites/catalog.json`, {
+      next: { revalidate: 300 },
+    } as RequestInit);
     if (res.ok) {
       meteorites = await res.json();
     }

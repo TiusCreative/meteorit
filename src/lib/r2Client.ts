@@ -37,22 +37,18 @@ export async function uploadToR2(key: string, body: Buffer | string, contentType
 /**
  * Reads a JSON file from Cloudflare R2
  */
-export async function fetchJsonFromR2<T>(key: string): Promise<T | null> {
+export async function fetchJsonFromR2<T>(key: string, options?: { noStore?: boolean }): Promise<T | null> {
   // 1. Primary: Direct high-speed Edge HTTP fetch via CDN (0ms CPU, prevents Cloudflare Error 1102)
   try {
     const cdnBase = process.env.NEXT_PUBLIC_CDN_URL || 'https://cdn.meteorit.my.id';
     const publicBase = R2_CONFIG.publicUrl || 'https://cdn.meteorit.my.id';
+    const fetchOpts: RequestInit = options?.noStore
+      ? { cache: 'no-store', signal: AbortSignal.timeout(3000) }
+      : { next: { revalidate: 300 }, signal: AbortSignal.timeout(4000) } as RequestInit;
     
-    // Coba via CDN custom domain dulu dengan cache: 'no-store' agar update R2 langsung terbaca
-    let res = await fetch(`${cdnBase}/${key}`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3000),
-    });
+    let res = await fetch(`${cdnBase}/${key}`, fetchOpts);
     if (!res.ok) {
-      res = await fetch(`${publicBase}/${key}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(3000),
-      });
+      res = await fetch(`${publicBase}/${key}`, fetchOpts);
     }
 
     if (res.ok) {

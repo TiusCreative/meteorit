@@ -7,6 +7,7 @@ import AdDisplay from '@/components/AdDisplay'
 import Footer from '@/components/Footer'
 import { adminDb } from '@/lib/firebaseAdmin';
 import { fetchJsonFromR2 } from '@/lib/r2Client';
+import { fetchHomePostsFromD1 } from '@/lib/d1Articles';
 import { isNasaLogoPlaceholder } from '@/lib/nasaApodHelper';
 
 // Lazy load komponen berat di below-the-fold agar tidak blokir First Load JS
@@ -63,10 +64,10 @@ const STATIC_BLOG_FALLBACK: BlogPost[] = [{
 }];
 
 export default async function Home() {
-  // Fetch semua data secara PARALEL untuk mengurangi TTFB
-  const [apodResult, postsResult] = await Promise.allSettled([
-    fetchJsonFromR2<any>('data/encyclopedia/latest.json'),
-    fetchJsonFromR2<BlogPost[]>('data/blog/posts.json'),
+  // Fetch APOD (2KB, noStore) & 14 post landing dari D1 secara PARALEL (hindari parse 8.8MB posts.json)
+  const [apodResult, d1PostsResult] = await Promise.allSettled([
+    fetchJsonFromR2<any>('data/encyclopedia/latest.json', { noStore: true }),
+    fetchHomePostsFromD1(),
   ]);
 
   // ── APOD data ────────────────────────────────────────────────────────────────
@@ -105,15 +106,24 @@ export default async function Home() {
   let blogPosts: BlogPost[] = [];
   let marsPosts: BlogPost[] = [];
 
-  const postsRaw = postsResult.status === 'fulfilled' ? postsResult.value : null;
-  if (Array.isArray(postsRaw) && postsRaw.length > 0) {
-    const sorted = [...postsRaw].sort((a: any, b: any) =>
-      new Date(b.createdAt || b.date || 0).getTime() - new Date(a.createdAt || a.date || 0).getTime()
-    );
-    fireballPosts = sorted.filter((p: any) => ['Bola Api & Fireball','Fireball','Bola Api'].includes(p.category)).slice(0, 4);
-    eonetPosts = sorted.filter((p: any) => ['Peristiwa Alam','EONET','Bencana Alam'].includes(p.category)).slice(0, 4);
-    blogPosts = sorted.filter((p: any) => p.category !== 'Komet & Asteroid').slice(0, 3);
-    marsPosts = sorted.filter((p: any) => p.category === 'Planet Mars').slice(0, 3);
+  const d1Home = d1PostsResult.status === 'fulfilled' ? d1PostsResult.value : null;
+  if (d1Home) {
+    fireballPosts = d1Home.fireballPosts;
+    eonetPosts = d1Home.eonetPosts;
+    blogPosts = d1Home.blogPosts;
+    marsPosts = d1Home.marsPosts;
+  } else {
+    // Fallback ke R2 posts.json hanya jika D1 gagal/kosong
+    const postsRaw = await fetchJsonFromR2<BlogPost[]>('data/blog/posts.json').catch(() => null);
+    if (Array.isArray(postsRaw) && postsRaw.length > 0) {
+      const sorted = [...postsRaw].sort((a: any, b: any) =>
+        new Date(b.createdAt || b.date || 0).getTime() - new Date(a.createdAt || a.date || 0).getTime()
+      );
+      fireballPosts = sorted.filter((p: any) => ['Bola Api & Fireball','Fireball','Bola Api'].includes(p.category)).slice(0, 4);
+      eonetPosts = sorted.filter((p: any) => ['Peristiwa Alam','EONET','Bencana Alam'].includes(p.category)).slice(0, 4);
+      blogPosts = sorted.filter((p: any) => p.category !== 'Komet & Asteroid').slice(0, 3);
+      marsPosts = sorted.filter((p: any) => p.category === 'Planet Mars').slice(0, 3);
+    }
   }
 
   // Firestore fallback hanya jika R2 gagal
