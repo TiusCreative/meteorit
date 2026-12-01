@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import R2_CONFIG from '@/lib/cloudflareR2Config';
+import { getPodcastChannelArtworkUrl } from '@/lib/podcastArtwork';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET() {
   } catch (error) {
     console.error('[Podcast-EN.xml GET] Failed to fetch podcast-en.xml from R2, serving fallback:', error);
 
-    const logoUrl = 'https://cdn.meteorit.my.id/logo-meteor-spotify.png';
+    const logoUrl = getPodcastChannelArtworkUrl();
     const fallbackXml = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0" 
      xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"

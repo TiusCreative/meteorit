@@ -1,0 +1,70 @@
+name: Podcast Artwork Batch Migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Mode eksekusi (dry-run, migrate, verify)'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - migrate
+          - verify
+      limit:
+        description: 'Maksimal episode yang diproses (kosongkan untuk semua)'
+        required: false
+        default: ''
+        type: string
+      batch_size:
+        description: 'Ukuran batch per checkpoint'
+        required: false
+        default: '20'
+        type: string
+      reset_checkpoint:
+        description: 'Reset checkpoint dari awal'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  migrate-podcast-artwork:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install @aws-sdk/client-s3
+        run: npm ci --ignore-scripts
+
+      - name: Run Podcast Artwork Migration
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+        run: |
+          LIMIT_FLAG=""
+          if [ -n "${{ inputs.limit }}" ]; then
+            LIMIT_FLAG="--limit=${{ inputs.limit }}"
+          fi
+          RESET_FLAG=""
+          if [ "${{ inputs.reset_checkpoint }}" = "true" ]; then
+            RESET_FLAG="--reset-checkpoint=true"
+          fi
+          node scripts/migrate-podcast-artwork.mjs \
+            --mode=${{ inputs.mode }} \
+            --batch-size=${{ inputs.batch_size }} \
+            $LIMIT_FLAG \
+            $RESET_FLAG
+

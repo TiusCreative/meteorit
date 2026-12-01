@@ -9,6 +9,12 @@ import { generateTtsMp3 } from '@/lib/tts';
 import { isValidCronRequest } from '@/lib/cronAuth';
 import { translateText } from '@/lib/translator';
 import R2_CONFIG from '@/lib/cloudflareR2Config';
+import {
+  buildPodcastArtworkUrl,
+  getEpisodeArticleLink,
+  getPodcastChannelArtworkUrl,
+  resolvePodcastSourceImage,
+} from '@/lib/podcastArtwork';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 80; // Cocok dengan batas durasi cron Vercel
@@ -24,6 +30,8 @@ interface EpisodeMetadata {
   sourceId: string;
   sourceType: 'article' | 'apod' | 'meteorite';
   language?: 'id' | 'en';
+  imageUrl?: string;
+  sourceImageUrl?: string;
   deletedFromR2?: boolean;
 }
 
@@ -110,13 +118,13 @@ export async function GET(request: Request) {
       }
     }
 
-    // 1. URL cover art podcast di R2
-    const logoKey = 'logo-meteor-spotify.png';
-    const logoUrl = `${R2_CONFIG.publicUrl}/${logoKey}`;
+    // 1. URL cover art channel podcast (1400x1400 JPEG terkompresi via CF Image Transformations)
+    const logoUrl = getPodcastChannelArtworkUrl();
 
     // 2. Memilih sumber konten astronomi secara acak dari database D1
     let title = '';
     let rawContent = '';
+    let rawImageUrl = '';
     let sourceId = '';
     let sourceType: 'article' | 'apod' | 'meteorite' = 'article';
     let found = false;
@@ -129,20 +137,22 @@ export async function GET(request: Request) {
         if (idx === 0) {
           // Dari Artikel Blog
           const res = await queryD1(
-            `SELECT id, title, excerpt, r2_path FROM articles 
+            `SELECT id, title, excerpt, image, r2_path FROM articles 
              WHERE status = 'Published' AND category IN ('Edukasi', 'Komet & Asteroid', 'Peristiwa Alam', 'Planet Mars', 'Bola Api & Fireball') 
              ORDER BY RANDOM() LIMIT 1`
           );
           if (res.results && res.results.length > 0) {
             const row = res.results[0];
             title = row.title;
+            rawImageUrl = row.image || '';
             sourceId = row.id;
             sourceType = 'article';
             // Coba ambil isi lengkap dari R2
             try {
               const fullArticle = await fetchJsonFromR2<any>(`data/blog/articles/${row.id}.json`);
-              if (fullArticle && fullArticle.content) {
-                rawContent = fullArticle.content;
+              if (fullArticle) {
+                if (fullArticle.content) rawContent = fullArticle.content;
+                if (!rawImageUrl && fullArticle.image) rawImageUrl = fullArticle.image;
               }
             } catch {}
             if (!rawContent) {
@@ -154,13 +164,14 @@ export async function GET(request: Request) {
         } else if (idx === 1) {
           // Dari APOD NASA
           const res = await queryD1(
-            `SELECT id, title, explanation, translations FROM apod_history 
+            `SELECT id, title, explanation, image_url, translations FROM apod_history 
              ORDER BY RANDOM() LIMIT 1`
           );
           if (res.results && res.results.length > 0) {
             const row = res.results[0];
             sourceId = row.id;
             sourceType = 'apod';
+            rawImageUrl = row.image_url || '';
 
             let transTitle = '';
             let transExplanation = '';
@@ -195,13 +206,14 @@ export async function GET(request: Request) {
         } else if (idx === 2) {
           // Dari Ensiklopedia Meteorit
           const res = await queryD1(
-            `SELECT id, name, translated_name, recclass, mass, year, translated_description, description FROM meteorites 
+            `SELECT id, name, translated_name, recclass, mass, year, translated_description, description, image_url FROM meteorites 
              ORDER BY RANDOM() LIMIT 1`
           );
           if (res.results && res.results.length > 0) {
             const row = res.results[0];
             sourceId = row.id;
             sourceType = 'meteorite';
+            rawImageUrl = row.image_url || '';
 
             if (lang === 'en') {
               title = `Exploring Meteorite ${row.name}`;
@@ -292,6 +304,13 @@ export async function GET(request: Request) {
     const enclosureUrl = await uploadToR2(mp3Key, mp3Buffer, 'audio/mpeg');
     console.log(`[Podcast Cron] Berkas MP3 berhasil diunggah ke R2: ${enclosureUrl}`);
 
+    // 5b. Resolusi gambar banner artikel sumber -> URL artwork 1:1 (1400x1400 JPEG)
+    const resolvedImage = resolvePodcastSourceImage(rawImageUrl, sourceType);
+    if (resolvedImage.usedFallback) {
+      console.warn(`[Podcast Cron] Fallback image (${resolvedImage.fallbackReason}) for ${sourceType}:${sourceId}`);
+    }
+    const episodeArtworkUrl = buildPodcastArtworkUrl(resolvedImage.sourceImageUrl);
+
     // 6. Membaca dan memperbarui berkas daftar episode index.json di R2
     episodesList = await fetchJsonFromR2<EpisodeMetadata[]>(episodesKey) || [];
     
@@ -305,7 +324,9 @@ export async function GET(request: Request) {
       duration,
       sourceId,
       sourceType,
-      language: lang
+      language: lang,
+      imageUrl: episodeArtworkUrl,
+      sourceImageUrl: resolvedImage.sourceImageUrl,
     };
 
     episodesList = [newEpisode, ...episodesList];
@@ -378,14 +399,18 @@ export async function GET(request: Request) {
 `;
 
       for (const ep of filteredEpisodes) {
+        const epImageUrl = ep.imageUrl || logoUrl;
+        const epLink = getEpisodeArticleLink(ep.sourceType, ep.sourceId);
         xml += `    <item>
       <title>${escapeXml(ep.title)}</title>
       <description>${escapeXml(ep.description)}</description>
       <itunes:summary>${escapeXml(ep.description)}</itunes:summary>
-      <pubDate>${new Date(ep.pubDate).toUTCString()}</pubDate>
+      ${epLink ? `<link>${escapeXml(epLink)}</link>\n      ` : ''}<pubDate>${new Date(ep.pubDate).toUTCString()}</pubDate>
       <guid isPermaLink="false">${ep.id}</guid>
       <enclosure url="${ep.enclosureUrl}" length="${ep.enclosureLength}" type="audio/mpeg" />
+      <itunes:image href="${escapeXml(epImageUrl)}" />
       <itunes:duration>${ep.duration}</itunes:duration>
+      <itunes:episodeType>full</itunes:episodeType>
       <itunes:explicit>no</itunes:explicit>
       <itunes:author>Meteorit Indonesia</itunes:author>
     </item>
@@ -425,7 +450,7 @@ export async function GET(request: Request) {
         `🎧 <a href="https://open.spotify.com/show/033TS5YqepN9kNXRguuLZf">Spotify Podcast</a>\n\n` +
         `ℹ️ <i>Berkas MP3 tersedia selama 300 hari.</i>`,
       link: `/podcast`,
-      imageUrl: getAbsoluteUrl('/logo.jpg'),
+      imageUrl: episodeArtworkUrl || getAbsoluteUrl('/logo.jpg'),
     });
 
     return NextResponse.json({
@@ -435,7 +460,8 @@ export async function GET(request: Request) {
         id: episodeId,
         title,
         sourceType,
-        sourceId
+        sourceId,
+        imageUrl: episodeArtworkUrl,
       }
     });
 

@@ -46,9 +46,10 @@ export async function GET(request: Request) {
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
 
     const res = await fetch(targetUrl, {
+      method: request.method === 'HEAD' ? 'HEAD' : 'GET',
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -60,21 +61,29 @@ export async function GET(request: Request) {
 
     if (res.ok) {
       const contentType = res.headers.get('content-type') || 'image/jpeg';
-      const buffer = await res.arrayBuffer();
+      const headers: Record<string, string> = {
+        'Content-Type': contentType,
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+      };
+      const contentLength = res.headers.get('content-length');
+      if (contentLength) headers['Content-Length'] = contentLength;
 
-      return new NextResponse(buffer, {
-        status: 200,
-        headers: {
-          'Content-Type': contentType,
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, OPTIONS',
-          'Cache-Control': 'public, max-age=86400, s-maxage=604800',
-        },
-      });
+      if (request.method === 'HEAD') {
+        return new NextResponse(null, { status: 200, headers });
+      }
+
+      const buffer = await res.arrayBuffer();
+      return new NextResponse(buffer, { status: 200, headers });
     }
   } catch (error) {
     console.warn('[Image Proxy] Fetch failed for URL:', targetUrl, error);
   }
 
   return NextResponse.redirect(getRealisticFallbackUrl(targetUrl), 302);
+}
+
+export async function HEAD(request: Request) {
+  return GET(request);
 }
