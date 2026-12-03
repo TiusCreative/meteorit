@@ -36,9 +36,9 @@ export const metadata: Metadata = {
     siteName: 'Meteorit Indonesia',
     images: [
       {
-        url: '/logo.png',
-        width: 512,
-        height: 512,
+        url: 'https://cdn.meteorit.my.id/data/glossary/images/nasa-apod.webp',
+        width: 1200,
+        height: 630,
         alt: 'Meteorit Indonesia Banner',
       },
     ],

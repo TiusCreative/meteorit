@@ -29,7 +29,9 @@ export async function generateMetadata({ params }: { params: { id: string } }) {
     };
   }
   const url = `https://www.meteorit.my.id/blog/${post.id}`;
-  const ogApiUrl = `https://www.meteorit.my.id/api/og?title=${encodeURIComponent(post.title)}&description=${encodeURIComponent(post.excerpt)}&category=${encodeURIComponent(post.category || 'ASTRONOMI')}`;
+  const { sanitizeContentImageUrl } = await import('@/lib/imageSafeguard');
+  const safeBanner = sanitizeContentImageUrl(post.image, post.category || 'default');
+  const ogApiUrl = `https://www.meteorit.my.id/api/og?title=${encodeURIComponent(post.title)}&description=${encodeURIComponent(post.excerpt)}&category=${encodeURIComponent(post.category || 'ASTRONOMI')}&image=${encodeURIComponent(safeBanner)}`;
   const shareImg = ogApiUrl;
   return {
     title: `${post.title} - Meteorit Indonesia`,

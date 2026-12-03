@@ -50,6 +50,7 @@ const PLACEHOLD_FALLBACKS: Record<string, string> = {
  */
 export function isBadImageUrl(url: string | null | undefined): boolean {
   if (!url || url.trim() === '') return true;
+  const lower = url.toLowerCase();
   const bad = [
     'nasa-logo',
     'nasa_logo',
@@ -59,10 +60,29 @@ export function isBadImageUrl(url: string | null | undefined): boolean {
     'worm-logo',
     'placeholder',
     '/placeholder',
+    '/logo.png',
+    '/logo.jpg',
+    'logo-meteor.png',
+    'logo-cuaca.png',
+    'logo-meteor-spotify.png',
     'data:image/gif',
     'data:image/png;base64,R0lGOD', // transparent gif
   ];
-  return bad.some(b => url.toLowerCase().includes(b));
+  return bad.some(b => lower.includes(b));
+}
+
+/**
+ * Mengembalikan URL gambar konten yang valid secara sinkron dan memblokir logo statis.
+ */
+export function sanitizeContentImageUrl(
+  url: string | null | undefined,
+  category: keyof typeof CATEGORY_FALLBACKS | string = 'default'
+): string {
+  if (url && !isBadImageUrl(url)) {
+    return url.trim();
+  }
+  const categoryKey = category.toLowerCase() as keyof typeof CATEGORY_FALLBACKS;
+  return CATEGORY_FALLBACKS[categoryKey] || CATEGORY_FALLBACKS['default'];
 }
 
 /**

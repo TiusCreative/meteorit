@@ -196,7 +196,7 @@ export default async function MeteoriteDetailPage({ params }: { params: { id: st
     title: `Meteorit ${name} (${meteorite.recclass})`,
     description: description,
     url: `/ensiklopedia/${meteorite.id}`,
-    image: meteorite.image_url || '/logo.png',
+    image: meteorite.image_url || 'https://cdn.meteorit.my.id/data/meteorites/images/nasa-meteorite.webp',
     category: 'Katalog Meteorit',
   });
 

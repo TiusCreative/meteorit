@@ -1,4 +1,5 @@
-import { sendTelegramMessage } from './telegram';
+import { sendTelegramMessage, sendTelegramPhoto } from './telegram';
+import { isBadImageUrl, sanitizeContentImageUrl } from './imageSafeguard';
 import { postToFacebookPage } from './facebook';
 import { postToBluesky } from './bluesky';
 import { postToMastodon } from './mastodon';
@@ -23,7 +24,7 @@ export async function sendBroadcastNotification({
   const fullLink = link.startsWith('http') ? link : getAbsoluteUrl(link);
   const relativePath = link.startsWith('http') ? new URL(link).pathname : link;
 
-  let finalImageUrl = imageUrl;
+  let finalImageUrl = imageUrl && !isBadImageUrl(imageUrl) ? imageUrl : undefined;
 
   // 1. Try to resolve the image from the R2 article JSON if it's an article but imageUrl is missing
   if (!finalImageUrl && link) {
@@ -46,16 +47,22 @@ export async function sendBroadcastNotification({
     }
   }
 
-  // 2. If still no image, use the category-specific or general fallback image
-  if (!finalImageUrl) {
+  // 2. If still no image or blocked static logo, use category-specific R2 banner (no static logos)
+  if (!finalImageUrl || isBadImageUrl(finalImageUrl)) {
     if (link.includes('cuaca')) {
-      finalImageUrl = getAbsoluteUrl('/logo-cuaca.png');
-    } else if (link.includes('monitoring') || link.includes('langit') || link.includes('ensiklopedia')) {
-      finalImageUrl = getAbsoluteUrl('/logo-meteor.png');
+      finalImageUrl = sanitizeContentImageUrl(null, 'glosarium');
+    } else if (link.includes('ensiklopedia') || link.includes('meteorit')) {
+      finalImageUrl = sanitizeContentImageUrl(null, 'meteorit');
+    } else if (link.includes('mars')) {
+      finalImageUrl = sanitizeContentImageUrl(null, 'mars');
+    } else if (link.includes('fireball')) {
+      finalImageUrl = sanitizeContentImageUrl(null, 'fireball');
+    } else if (link.includes('eonet')) {
+      finalImageUrl = sanitizeContentImageUrl(null, 'eonet');
     } else {
-      finalImageUrl = getAbsoluteUrl('/logo.jpg');
+      finalImageUrl = sanitizeContentImageUrl(null, 'apod');
     }
-    console.log(`[Broadcast Manager] Using global fallback image: ${finalImageUrl}`);
+    console.log(`[Broadcast Manager] Using R2 banner fallback image: ${finalImageUrl}`);
   }
 
   // 3. Make sure the finalImageUrl is absolute
@@ -69,9 +76,9 @@ export async function sendBroadcastNotification({
   let tgGroupSuccess = false;
 
   try {
-    tgChannelSuccess = await sendTelegramMessage(TELEGRAM_CHANNEL_ID, telegramHtml);
+    tgChannelSuccess = await sendTelegramPhoto(TELEGRAM_CHANNEL_ID, finalImageUrl, telegramHtml);
     if (TELEGRAM_CHAT_ID && TELEGRAM_CHAT_ID !== TELEGRAM_CHANNEL_ID) {
-      tgGroupSuccess = await sendTelegramMessage(TELEGRAM_CHAT_ID, telegramHtml);
+      tgGroupSuccess = await sendTelegramPhoto(TELEGRAM_CHAT_ID, finalImageUrl, telegramHtml);
     }
   } catch (tgErr) {
     console.error('[Broadcast Manager] Error sending Telegram broadcast:', tgErr);

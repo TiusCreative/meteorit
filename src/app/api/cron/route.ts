@@ -358,8 +358,16 @@ async function rebuildR2ApodHistoryCache() {
     
     if (runMeteorites) {
       const settings = await getGlobalSettings();
-      // Batasi 1-2 per eksekusi cron agar tidak melampaui timeout Edge Runtime
-      const limit = Math.min(settings.encyclopediaCronLimit || 3, 5);
+      // Batasi max 2 per eksekusi cron agar total subrequest tetap aman di bawah batas 50 CF Workers Free
+      const limit = Math.min(settings.encyclopediaCronLimit || 2, 2);
+
+      // Load existing catalog sekali di awal (untuk cek isNew & merge akhir tanpa double fetch)
+      let existingCatalog: any[] = [];
+      try {
+        const r2Cat = await fetchJsonFromR2<any[]>('data/meteorites/catalog.json', { noStore: true });
+        if (Array.isArray(r2Cat)) existingCatalog = r2Cat;
+      } catch {}
+      const existingIdSet = new Set(existingCatalog.map((m: any) => String(m.id)));
 
       try {
         // Fetch NASA API with random offset (0 to 30000) and a 6-second timeout signal
@@ -416,6 +424,7 @@ async function rebuildR2ApodHistoryCache() {
       let processedMeteorites = [];
       let newMeteoritesCount = 0;
       let latestNewMeteoriteName = "";
+      let firstNewMeteorite: any = null;
       const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '5429818332';
       const TELEGRAM_CHANNEL_ID = process.env.TELEGRAM_CHANNEL_ID || '-1004429795655';
 
@@ -507,35 +516,32 @@ Tuliskan langsung dalam format markdown yang rapi tanpa kata pengantar tambahan.
           console.warn('[Cron] Gagal simpan meteorit ke D1:', d1SaveErr);
         }
 
-        // Check if this is a new meteorite
-        const docRef = adminDb.collection('meteorites').doc(metId);
-        const docSnap = await docRef.get();
-        const isNew = !docSnap.exists;
+        // Check if this is a new meteorite using R2 catalog set (avoid dummyFirestore always returning false)
+        const isNew = !existingIdSet.has(metId);
 
         if (isNew) {
           newMeteoritesCount++;
           latestNewMeteoriteName = name;
-
-          // Send auto-link to Telegram channel, Facebook, and Web Push
-          const postUrl = getAbsoluteUrl(`/ensiklopedia/${metId}`);
-          const channelMsg = `☄️ <b>Meteorit Baru Terdaftar di Ensiklopedia!</b>\n\n` +
-            `<b>Nama:</b> ${name}\n` +
-            `<b>Tipe / Kelas:</b> ${type}\n` +
-            `<b>Massa:</b> ${mass}\n` +
-            `<b>Tahun:</b> ${year}\n\n` +
-            `🔗 Baca detail & analisis sains lengkapnya di sini:\n${postUrl}`;
-          
-          await sendBroadcastNotification({
-            title: `☄️ Meteorit Baru: ${name}`,
-            body: `Meteorit Baru Terdaftar di Ensiklopedia!\nNama: ${name}\nTipe / Kelas: ${type}\nMassa: ${mass}\nTahun: ${year}`,
-            telegramHtml: channelMsg,
-            link: `/ensiklopedia/${metId}`,
-            imageUrl: metData.image_url
-          });
+          if (!firstNewMeteorite) firstNewMeteorite = metData;
         }
+      }
 
-        // Save to Firestore center backups
-        await docRef.set(metData);
+      if (firstNewMeteorite) {
+        const postUrl = getAbsoluteUrl(`/ensiklopedia/${firstNewMeteorite.id}`);
+        const channelMsg = `☄️ <b>Meteorit Baru Terdaftar di Ensiklopedia!</b>\n\n` +
+          `<b>Nama:</b> ${firstNewMeteorite.name}\n` +
+          `<b>Tipe / Kelas:</b> ${firstNewMeteorite.recclass}\n` +
+          `<b>Massa:</b> ${firstNewMeteorite.mass}\n` +
+          `<b>Tahun:</b> ${firstNewMeteorite.year}\n\n` +
+          `🔗 Baca detail & analisis sains lengkapnya di sini:\n${postUrl}`;
+
+        await sendBroadcastNotification({
+          title: `☄️ Meteorit Baru: ${firstNewMeteorite.name}`,
+          body: `Meteorit Baru Terdaftar di Ensiklopedia!\nNama: ${firstNewMeteorite.name}\nTipe / Kelas: ${firstNewMeteorite.recclass}\nMassa: ${firstNewMeteorite.mass}\nTahun: ${firstNewMeteorite.year}`,
+          telegramHtml: channelMsg,
+          link: `/ensiklopedia/${firstNewMeteorite.id}`,
+          imageUrl: firstNewMeteorite.image_url
+        });
       }
 
       processedMeteoritesCount = processedMeteorites.length;
@@ -543,7 +549,7 @@ Tuliskan langsung dalam format markdown yang rapi tanpa kata pengantar tambahan.
       // Merge meteorit yang baru diproses dengan R2 catalog yang sudah ada (preserve image_url lama)
       if (processedMeteorites.length > 0) {
         try {
-          let existing = await fetchJsonFromR2<any[]>('data/meteorites/catalog.json', { noStore: true });
+          let existing = existingCatalog;
           if (!Array.isArray(existing) || existing.length === 0) {
             try {
               const { queryD1 } = await import('@/lib/d1Client');

@@ -1,4 +1,5 @@
 import { getSiteUrl } from './siteUrl';
+import { sanitizeContentImageUrl } from './imageSafeguard';
 
 const SITE_URL = getSiteUrl();
 
@@ -136,7 +137,8 @@ export function generateArticleSchema({
   category,
 }: ArticleSchemaProps) {
   const fullUrl = url.startsWith('http') ? url : `${SITE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
-  const fullImage = image ? (image.startsWith('http') ? image : `${SITE_URL}${image.startsWith('/') ? '' : '/'}${image}`) : `${SITE_URL}/logo.png`;
+  const safeImg = sanitizeContentImageUrl(image, category || 'default');
+  const fullImage = safeImg.startsWith('http') ? safeImg : `${SITE_URL}${safeImg.startsWith('/') ? '' : '/'}${safeImg}`;
 
   return {
     '@context': 'https://schema.org',
@@ -182,7 +184,8 @@ export function generateProductSchema({
   category = 'Meteorit',
 }: ProductSchemaProps) {
   const fullUrl = url.startsWith('http') ? url : `${SITE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
-  const fullImage = image ? (image.startsWith('http') ? image : `${SITE_URL}${image.startsWith('/') ? '' : '/'}${image}`) : `${SITE_URL}/logo.png`;
+  const safeImg = sanitizeContentImageUrl(image, category || 'meteorit');
+  const fullImage = safeImg.startsWith('http') ? safeImg : `${SITE_URL}${safeImg.startsWith('/') ? '' : '/'}${safeImg}`;
 
   return {
     '@context': 'https://schema.org',
@@ -227,7 +230,10 @@ export function generateGlossarySchema({
     '@type': 'Article',
     headline: `${term} - Kamus Sains Antariksa`,
     description: definition,
-    image: image ? (image.startsWith('http') ? image : `${SITE_URL}${image.startsWith('/') ? '' : '/'}${image}`) : `${SITE_URL}/logo.png`,
+    image: (() => {
+      const s = sanitizeContentImageUrl(image, category || 'glosarium');
+      return s.startsWith('http') ? s : `${SITE_URL}${s.startsWith('/') ? '' : '/'}${s}`;
+    })(),
     dateModified: updatedAt || new Date().toISOString(),
     author: {
       '@type': 'Organization',
@@ -280,7 +286,8 @@ export function generateEventSchema({
   image,
 }: EventSchemaProps) {
   const fullUrl = url.startsWith('http') ? url : `${SITE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
-  const fullImage = image ? (image.startsWith('http') ? image : `${SITE_URL}${image.startsWith('/') ? '' : '/'}${image}`) : `${SITE_URL}/logo.png`;
+  const safeImg = sanitizeContentImageUrl(image, 'fireball');
+  const fullImage = safeImg.startsWith('http') ? safeImg : `${SITE_URL}${safeImg.startsWith('/') ? '' : '/'}${safeImg}`;
 
   return {
     '@context': 'https://schema.org',

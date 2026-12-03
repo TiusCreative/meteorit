@@ -101,7 +101,9 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   }
 
   const url = getAbsoluteUrl(`/mars/${article.id}`);
-  const ogApiUrl = getAbsoluteUrl(`/api/og?title=${encodeURIComponent(article.title)}&description=${encodeURIComponent(stripHtml(article.excerpt))}&category=PLANET MARS`);
+  const { sanitizeContentImageUrl } = await import('@/lib/imageSafeguard');
+  const safeBanner = sanitizeContentImageUrl(article.image, 'mars');
+  const ogApiUrl = getAbsoluteUrl(`/api/og?title=${encodeURIComponent(article.title)}&description=${encodeURIComponent(stripHtml(article.excerpt))}&category=PLANET MARS&image=${encodeURIComponent(safeBanner)}`);
   const shareImg = ogApiUrl;
 
   return {

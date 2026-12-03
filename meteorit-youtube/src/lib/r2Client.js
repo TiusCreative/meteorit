@@ -85,21 +85,28 @@ export async function deleteFromR2(key) {
 
 // ─── Download gambar dari URL ke file lokal ───────────────
 export async function downloadImageFromUrl(imageUrl, destPath) {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(destPath);
-    const protocol = imageUrl.startsWith('https') ? https : http;
-
-    protocol.get(imageUrl, (res) => {
-      res.pipe(file);
-      file.on('finish', () => {
-        file.close();
-        resolve(destPath);
-      });
-    }).on('error', (err) => {
-      fs.unlink(destPath, () => { });
-      reject(err);
-    });
+  let targetUrl = String(imageUrl || '').trim();
+  if (targetUrl.includes('pub-a60a40fd84104aa089d4cd04cdb98d19.r2.dev')) {
+    targetUrl = targetUrl.replace('pub-a60a40fd84104aa089d4cd04cdb98d19.r2.dev', 'cdn.meteorit.my.id');
+  }
+  const res = await fetch(targetUrl, {
+    redirect: 'follow',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; MeteoritIndonesia/1.0)',
+      'Accept': 'image/*,*/*;q=0.8',
+    },
+    signal: AbortSignal.timeout(15000),
   });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} saat download gambar: ${targetUrl}`);
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.startsWith('image/')) {
+    throw new Error(`Bukan file gambar (${contentType}): ${targetUrl}`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  fs.writeFileSync(destPath, buf);
+  return destPath;
 }
 
 // ─── Download gambar dari R2 ke file lokal ───────────────

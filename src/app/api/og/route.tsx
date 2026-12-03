@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { NextRequest } from 'next/server';
+import { sanitizeContentImageUrl } from '@/lib/imageSafeguard';
 
 export const runtime = 'edge';
 
@@ -45,14 +46,18 @@ export async function GET(request: NextRequest) {
     const title = searchParams.get('title') || 'Meteorit Indonesia';
     const description = searchParams.get('description') || 'Pusat Data & Informasi Antariksa, Meteorit, Komet & Sains Indonesia';
     const category = searchParams.get('category') || 'SAINS & ASTRONOMI';
+    const imageParam = searchParams.get('image');
     const presetParam = searchParams.get('preset');
 
     const presetIdx = getPresetIndex(title, presetParam);
     const preset = COLOR_PRESETS[presetIdx];
 
-    const host = request.headers.get('host') || 'www.meteorit.my.id';
+    const host = request.headers.get('host') || 'meteorit.my.id';
     const protocol = host.includes('localhost') ? 'http' : 'https';
-    const logoUrl = `${protocol}://${host}/logo-meteor.png`;
+    const baseOrigin = `${protocol}://${host}`;
+    const safeBanner = sanitizeContentImageUrl(imageParam, category);
+    // Konversi banner artikel ke JPEG 1200x630 via CF Image Transformations agar kompatibel dengan ImageResponse (Satori)
+    const bannerJpegUrl = `${baseOrigin}/cdn-cgi/image/width=1200,height=630,fit=cover,format=jpeg,quality=85/${baseOrigin}/api/image-proxy?url=${encodeURIComponent(safeBanner)}`;
 
     return new ImageResponse(
       (
@@ -72,47 +77,53 @@ export async function GET(request: NextRequest) {
             position: 'relative',
           }}
         >
-          {/* Background Decorative Rings */}
+          {/* Full-bleed Article Banner Background */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={bannerJpegUrl}
+            alt={title}
+            width={1200}
+            height={630}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '1200px',
+              height: '630px',
+              objectFit: 'cover',
+            }}
+          />
+
+          {/* Dark Readability Overlay */}
           <div
             style={{
               position: 'absolute',
-              top: '-120px',
-              right: '-120px',
-              width: '450px',
-              height: '450px',
-              borderRadius: '50%',
-              background: 'radial-gradient(circle, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0) 70%)',
+              top: 0,
+              left: 0,
+              width: '1200px',
+              height: '630px',
+              background: 'linear-gradient(180deg, rgba(2,6,23,0.45) 0%, rgba(2,6,23,0.72) 50%, rgba(2,6,23,0.94) 100%)',
               display: 'flex',
             }}
           />
 
-          {/* Header Row: Logo Brand & Category Badge */}
+          {/* Header Row: Brand Text & Category Badge (No static logo image) */}
           <div
             style={{
               display: 'flex',
               width: '100%',
               justifyContent: 'space-between',
               alignItems: 'center',
+              position: 'relative',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              {/* Logo Image */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={logoUrl}
-                alt="Meteorit Indonesia Logo"
-                width={54}
-                height={54}
-                style={{ borderRadius: '12px', objectFit: 'contain' }}
-              />
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '26px', fontWeight: 900, letterSpacing: '0.05em', color: '#ffffff' }}>
-                  METEORIT INDONESIA
-                </span>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#94a3b8', letterSpacing: '0.1em' }}>
-                  WWW.METEORIT.MY.ID
-                </span>
-              </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '24px', fontWeight: 900, letterSpacing: '0.06em', color: '#ffffff' }}>
+                METEORIT INDONESIA
+              </span>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#cbd5e1', letterSpacing: '0.1em' }}>
+                METEORIT.MY.ID
+              </span>
             </div>
 
             <div

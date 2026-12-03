@@ -81,21 +81,21 @@ async function processArticle(article, category, videoIndex, totalVideos) {
       return 'skipped';
     }
 
-    // ─── Step 1: Download gambar artikel ─────────────────────
+    // ─── Step 1: Download gambar artikel (blokir logo statis) ──
     console.log(`\n[Step 1/6] 📥 Download gambar...`);
-    const imageExt  = article.image?.includes('.png') ? 'png' : 'jpg';
+    const blockedLogoPattern = /(logo\.png|logo\.jpg|logo-meteor|logo-cuaca|placehold\.co)/i;
+    const candidateImageUrl = (article.image && article.image.startsWith('http') && !blockedLogoPattern.test(article.image))
+      ? article.image
+      : 'https://cdn.meteorit.my.id/data/glossary/images/nasa-apod.webp';
+    const imageExt  = candidateImageUrl.includes('.webp') ? 'webp' : (candidateImageUrl.includes('.png') ? 'png' : 'jpg');
     const imagePath = path.join(TMP_DIR, `image-${Date.now()}.${imageExt}`);
     tempFiles.push(imagePath);
 
-    // Gambar bisa dari URL R2 publik atau path lokal
-    if (article.image && article.image.startsWith('http')) {
-      await downloadImageFromUrl(article.image, imagePath);
-    } else {
-      // Gambar tidak ada, buat solid color background
-      console.warn('[Main] Gambar tidak ditemukan, buat background default');
-      const fallbackCmd = `ffmpeg -y -f lavfi -i "color=#0a0a1a:s=1080x1920" -frames:v 1 "${imagePath}"`;
-      const { execSync } = await import('child_process');
-      execSync(fallbackCmd, { stdio: 'pipe' });
+    try {
+      await downloadImageFromUrl(candidateImageUrl, imagePath);
+    } catch (dlErr) {
+      console.warn('[Main] Gagal download banner artikel, fallback ke nasa-apod.webp:', dlErr.message);
+      await downloadImageFromUrl('https://cdn.meteorit.my.id/data/glossary/images/nasa-apod.webp', imagePath);
     }
     console.log(`[Step 1/6] ✅ Gambar siap: ${path.basename(imagePath)}`);
 

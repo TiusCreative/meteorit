@@ -450,7 +450,7 @@ export async function GET(request: Request) {
         `🎧 <a href="https://open.spotify.com/show/033TS5YqepN9kNXRguuLZf">Spotify Podcast</a>\n\n` +
         `ℹ️ <i>Berkas MP3 tersedia selama 300 hari.</i>`,
       link: `/podcast`,
-      imageUrl: episodeArtworkUrl || getAbsoluteUrl('/logo.jpg'),
+      imageUrl: episodeArtworkUrl || 'https://cdn.meteorit.my.id/data/glossary/images/nasa-apod.webp',
     });
 
     return NextResponse.json({
