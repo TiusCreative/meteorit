@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: 'Maksimal video per eksekusi (aman terhadap kuota YouTube API)'
+        description: 'Maksimal video per eksekusi (aman terhadap batas harian thumbnail YouTube ~95/hari)'
         required: false
-        default: '140'
+        default: '45'
         type: string
 
 jobs:
@@ -40,4 +40,5 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
         run: |
-          node scripts/sync-podcast-playlist-thumbnails.js --limit=${{ github.event.inputs.limit || '140' }}
+          node scripts/sync-podcast-playlist-thumbnails.js --limit=${{ github.event.inputs.limit || '45' }}
+
