@@ -4,7 +4,7 @@ import { uploadToR2, fetchJsonFromR2 } from '@/lib/r2Client';
 import { sendTelegramMessage } from '@/lib/telegram';
 import { getAbsoluteUrl, getSiteUrl } from '@/lib/siteUrl';
 import { buildArticleTranslations } from '@/lib/articleLocalization';
-import { shouldSkipExternalFetch } from '@/lib/cronSafety';
+import { shouldSkipExternalFetch, resetExternalFetchCooldown } from '@/lib/cronSafety';
 import { sendBroadcastNotification } from '@/lib/notifications';
 import { rebuildRSSFeedHelper } from '@/lib/rss';
 
@@ -117,9 +117,10 @@ export async function GET(request: Request) {
     let selectedObj: any | null = null;
     let docId = '';
 
-    // Baca posts.json sekali di luar loop untuk menghindari pemborosan memori dan CPU
-    const existingPosts = await fetchJsonFromR2<any[]>('data/blog/posts.json') || [];
-    const existingIdSet = new Set(existingPosts.map((p: any) => p.id));
+    // Cek duplikat via Cloudflare D1 (1 subrequest ringan, hindari download 8.8MB posts.json)
+    const { queryD1 } = await import('@/lib/d1Client');
+    const existingRes = await queryD1(`SELECT id FROM articles WHERE category = 'Komet & Asteroid'`);
+    const existingIdSet = new Set((existingRes.results || []).map((p: any) => String(p.id)));
 
     for (const obj of sortedObjects) {
       const candidateId = `asteroid-${obj.id}`;
@@ -262,11 +263,17 @@ Kembalikan HANYA string JSON murni tanpa pembungkus markdown json.`;
     }
 
 
-    // 4. Update posts.json index in R2 (prepend new article)
-    const latestPosts = await fetchJsonFromR2<any[]>('data/blog/posts.json') || existingPosts;
-    const updatedPosts = [newArticle, ...latestPosts.filter((p: any) => p.id !== docId)];
-    updatedPosts.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-    await uploadToR2('data/blog/posts.json', JSON.stringify(updatedPosts, null, 2), 'application/json');
+    // 4. Update posts.json index in R2 (best-effort; halaman utama & kategori membaca dari D1)
+    let totalArticles = existingIdSet.size + 1;
+    try {
+      const latestPosts = await fetchJsonFromR2<any[]>('data/blog/posts.json', { noStore: true }) || [];
+      const updatedPosts = [newArticle, ...latestPosts.filter((p: any) => p.id !== docId)];
+      updatedPosts.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      totalArticles = updatedPosts.length;
+      await uploadToR2('data/blog/posts.json', JSON.stringify(updatedPosts, null, 2), 'application/json');
+    } catch (postsErr) {
+      console.warn('[Cron Komet] Best-effort posts.json update skipped:', postsErr);
+    }
 
     // 5. Rebuild RSS
     await rebuildRSSFeedHelper();
@@ -297,7 +304,6 @@ Kembalikan HANYA string JSON murni tanpa pembungkus markdown json.`;
     });
 
     // Telegram Success Report to Admin
-    const totalArticles = updatedPosts.length;
     const successMsg = `📢 <b>LAPORAN CRON KOMET OTOMATIS</b>\n\n` +
       `🟢 <b>Status:</b> Sukses Rilis\n` +
       `📝 <b>Artikel Baru:</b> "${newArticle.title}"\n` +
@@ -322,6 +328,7 @@ Kembalikan HANYA string JSON murni tanpa pembungkus markdown json.`;
 
   } catch (error) {
     console.error('[Cron Komet] Error:', error);
+    await resetExternalFetchCooldown('nasa-neows');
     
     // Telegram Fail Report to Admin
     const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '5429818332';

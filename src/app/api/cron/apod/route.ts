@@ -23,7 +23,7 @@ async function rebuildR2ApodHistoryCache(newEntry?: any) {
   try {
     let historyList: any[] = [];
     try {
-      const existing = await fetchJsonFromR2<any[]>('data/encyclopedia/history.json');
+      const existing = await fetchJsonFromR2<any[]>('data/encyclopedia/history.json', { noStore: true });
       if (Array.isArray(existing) && existing.length > 0) {
         historyList = existing;
       }
@@ -70,6 +70,7 @@ async function rebuildR2ApodHistoryCache(newEntry?: any) {
     }
 
     if (historyList.length > 0) {
+      historyList.sort((a, b) => String(b.id || '').localeCompare(String(a.id || '')));
       await uploadToR2('data/encyclopedia/history.json', JSON.stringify(historyList, null, 2), 'application/json');
       console.log('[APOD Cron] Updated APOD history cache in R2. Total:', historyList.length);
     }

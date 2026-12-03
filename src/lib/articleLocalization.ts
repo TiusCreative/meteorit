@@ -41,6 +41,7 @@ async function translateWithProvider(
       temperature: 0.25,
       responseFormatJson: true,
       timeoutMs: 3500, // Strict 3.5s timeout per translation
+      maxAttempts: 2, // Conserve Cloudflare Worker subrequest budget (max 50)
     });
 
     const parsed = parseAIJson(String(result.content));

@@ -33,13 +33,12 @@ interface Meteorite {
 export default async function EncyclopediaPage() {
   let meteorites: Meteorite[] = [];
 
-  // 1. Coba dari R2 (gunakan CDN cache 5 menit agar tidak kena Worker CPU limit)
+  // 1. Coba dari R2 (noStore agar update cron terbaru langsung muncul)
   try {
-    const res = await fetch(`${R2_URL}/data/meteorites/catalog.json`, {
-      next: { revalidate: 300 },
-    } as RequestInit);
-    if (res.ok) {
-      meteorites = await res.json();
+    const { fetchJsonFromR2 } = await import('@/lib/r2Client');
+    const data = await fetchJsonFromR2<Meteorite[]>('data/meteorites/catalog.json', { noStore: true });
+    if (Array.isArray(data) && data.length > 0) {
+      meteorites = data;
     }
   } catch (err) {
     console.warn("Failed to fetch meteorites catalog from R2, falling back to Firestore:", err);

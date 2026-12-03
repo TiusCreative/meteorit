@@ -11,6 +11,7 @@ export type AIGenerateOptions = {
   responseFormatJson?: boolean;
   maxTokens?: number;
   timeoutMs?: number;
+  maxAttempts?: number;
 };
 
 export type AIGenerateResult = {
@@ -28,7 +29,7 @@ type ProviderConfig = {
 };
 
 export async function generateWithAI(options: AIGenerateOptions): Promise<AIGenerateResult> {
-  const { messages, temperature = 0.7, responseFormatJson = false, maxTokens, timeoutMs = 25000 } = options;
+  const { messages, temperature = 0.7, responseFormatJson = false, maxTokens, timeoutMs = 25000, maxAttempts = 6 } = options;
 
   const groqKeyPrimary = process.env.GROQ_API_KEY;
   const openRouterKeyPrimary = process.env.OPENROUTER_API_KEY;
@@ -104,6 +105,7 @@ export async function generateWithAI(options: AIGenerateOptions): Promise<AIGene
   ];
 
   const errors: string[] = [];
+  let attemptCount = 0;
 
   for (const provider of providers) {
     if (!provider.key) continue;
@@ -111,6 +113,8 @@ export async function generateWithAI(options: AIGenerateOptions): Promise<AIGene
     const modelsToTry = [provider.model!, ...(provider.fallbackModels || [])];
 
     for (const model of modelsToTry) {
+      if (attemptCount >= maxAttempts) break;
+      attemptCount++;
       try {
         if (provider.type === 'openai-compatible' && provider.url) {
           const headers: Record<string, string> = {

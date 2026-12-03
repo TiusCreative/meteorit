@@ -31,31 +31,31 @@ interface ApodEntry {
 export default async function ApodPage() {
   let apods: ApodEntry[] = [];
 
-  // 1. Coba fetch dari R2 via S3 SDK langsung
+  // 1. Prioritas: Cloudflare D1 (selalu real-time, bebas CDN cache)
   try {
-    const r2Data = await fetchJsonFromR2<ApodEntry[]>('data/encyclopedia/history.json');
-    if (Array.isArray(r2Data) && r2Data.length > 0) {
-      apods = r2Data;
+    const d1Res = await queryD1('SELECT id, date, title, explanation, image_url, copyright FROM apod_history ORDER BY id DESC LIMIT 120');
+    if (d1Res?.results?.length) {
+      apods = d1Res.results.map((r: any) => ({
+        id: r.id,
+        title: typeof r.title === 'string' && r.title.startsWith('{') ? JSON.parse(r.title) : { en: r.title, id: r.title },
+        explanation: typeof r.explanation === 'string' && r.explanation.startsWith('{') ? JSON.parse(r.explanation) : { en: r.explanation, id: r.explanation },
+        image_url: r.image_url,
+        copyright: r.copyright || 'NASA Public Domain'
+      }));
     }
   } catch (err) {
-    console.warn("[APOD List] Gagal mengambil riwayat APOD dari R2, mencoba Firestore...", err);
+    console.warn("[APOD List] Gagal mengambil riwayat APOD dari D1, mencoba R2...", err);
   }
 
-  // 2. Fallback ke Cloudflare D1
+  // 2. Fallback / Merge dari R2 (noStore agar tidak tertahan CDN cache)
   if (apods.length === 0) {
     try {
-      const d1Res = await queryD1('SELECT id, date, title, explanation, image_url, copyright FROM apod_history ORDER BY id DESC LIMIT 100');
-      if (d1Res?.results?.length) {
-        apods = d1Res.results.map((r: any) => ({
-          id: r.id,
-          title: typeof r.title === 'string' && r.title.startsWith('{') ? JSON.parse(r.title) : { en: r.title, id: r.title },
-          explanation: typeof r.explanation === 'string' && r.explanation.startsWith('{') ? JSON.parse(r.explanation) : { en: r.explanation, id: r.explanation },
-          image_url: r.image_url,
-          copyright: r.copyright || 'NASA Public Domain'
-        }));
+      const r2Data = await fetchJsonFromR2<ApodEntry[]>('data/encyclopedia/history.json', { noStore: true });
+      if (Array.isArray(r2Data) && r2Data.length > 0) {
+        apods = r2Data;
       }
     } catch (err) {
-      console.error("Gagal mengambil riwayat APOD dari D1:", err);
+      console.error("Gagal mengambil riwayat APOD dari R2:", err);
     }
   }
 

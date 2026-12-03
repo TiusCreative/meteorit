@@ -543,7 +543,7 @@ Tuliskan langsung dalam format markdown yang rapi tanpa kata pengantar tambahan.
       // Merge meteorit yang baru diproses dengan R2 catalog yang sudah ada (preserve image_url lama)
       if (processedMeteorites.length > 0) {
         try {
-          let existing = await fetchJsonFromR2<any[]>('data/meteorites/catalog.json');
+          let existing = await fetchJsonFromR2<any[]>('data/meteorites/catalog.json', { noStore: true });
           if (!Array.isArray(existing) || existing.length === 0) {
             try {
               const { queryD1 } = await import('@/lib/d1Client');
@@ -557,7 +557,11 @@ Tuliskan langsung dalam format markdown yang rapi tanpa kata pengantar tambahan.
           for (const met of processedMeteorites) {
             existingMap.set(String(met.id), met);
           }
-          const merged = Array.from(existingMap.values());
+          const merged = Array.from(existingMap.values()).sort((a: any, b: any) => {
+            const ta = new Date(a.createdAt || a.publishedAt || 0).getTime();
+            const tb = new Date(b.createdAt || b.publishedAt || 0).getTime();
+            return tb - ta;
+          });
           await uploadToR2('data/meteorites/catalog.json', JSON.stringify(merged, null, 2), 'application/json');
           console.log(`[Cron] Merged catalog: ${merged.length} total meteorites in R2 (+${processedMeteorites.length} processed)`);
         } catch (mergeErr) {

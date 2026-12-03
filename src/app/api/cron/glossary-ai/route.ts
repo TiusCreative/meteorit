@@ -196,17 +196,65 @@ export async function GET(request: Request) {
   }
 
   try {
-    // 1. Ambil istilah berikutnya dari antrian
-    const term = await getNextTerm();
+    // 1. Ambil daftar ID yang sudah ada di D1 agar tidak duplikat
+    const allExistingRes = await queryD1('SELECT id FROM glossary_terms');
+    const existingIds = new Set((allExistingRes?.results || []).map((r: any) => String(r.id)));
 
-    // 2. Cek apakah istilah sudah ada di D1
-    const existing = await queryD1('SELECT id FROM glossary_terms WHERE id = ? LIMIT 1', [term.id]);
-    if (existing?.results?.[0]) {
-      return NextResponse.json({
-        skipped: true,
-        reason: `Istilah "${term.id}" sudah ada di database`,
-        termId: term.id,
+    // 2. Cari dari queue statis dulu, jika semua sudah terbit, generate istilah baru via AI
+    let term = NEW_TERMS_QUEUE.find((t) => !existingIds.has(t.id));
+
+    if (!term) {
+      const { generateWithAI, parseAIJson } = await import('@/lib/aiProvider');
+      const existingListStr = Array.from(existingIds).slice(0, 60).join(', ');
+      const aiRes = await generateWithAI({
+        messages: [
+          {
+            role: 'system',
+            content: 'Anda adalah kurator kamus sains astronomi (NASA) dan meteorologi (BMKG). Kembalikan HANYA JSON murni.',
+          },
+          {
+            role: 'user',
+            content: `Buat 1 istilah sains astronomi atau meteorologi/kebencanaan yang belum ada di daftar berikut: [${existingListStr}].
+Format JSON wajib:
+{
+  "category": "NASA" atau "BMKG",
+  "key": "slug-huruf-kecil-tanpa-spasi",
+  "term_id": "Nama Istilah Bahasa Indonesia",
+  "term_en": "English Term Name",
+  "definition_id": "Definisi ilmiah ringkas 1-2 kalimat dalam Bahasa Indonesia.",
+  "example_id": "Contoh: kalimat contoh penggunaan dalam konteks Indonesia.",
+  "prompt": "detailed English image prompt for scientific illustration"
+}`,
+          },
+        ],
+        temperature: 0.7,
+        responseFormatJson: true,
+        maxAttempts: 4,
       });
+      const parsedAi = parseAIJson(aiRes.content);
+      const cat = parsedAi.category === 'BMKG' ? 'BMKG' : 'NASA';
+      const cleanKey = String(parsedAi.key || `term-${Date.now()}`)
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '');
+      const candidateId = `${cat.toLowerCase()}-${cleanKey}`;
+      if (!parsedAi.term_id || !parsedAi.definition_id || existingIds.has(candidateId)) {
+        return NextResponse.json({
+          skipped: true,
+          reason: `Istilah AI "${candidateId}" tidak valid atau sudah ada.`,
+        });
+      }
+      term = {
+        id: candidateId,
+        category: cat,
+        key: cleanKey,
+        term_id: String(parsedAi.term_id),
+        term_en: String(parsedAi.term_en || parsedAi.term_id),
+        definition_id: String(parsedAi.definition_id),
+        example_id: String(parsedAi.example_id || `Contoh: ${parsedAi.term_id} dipelajari dalam ilmu kebumian dan antariksa.`),
+        prompt: String(parsedAi.prompt || `${parsedAi.term_en || parsedAi.term_id}, scientific illustration, high detail`),
+      };
     }
 
     // 3. Generate gambar AI → konversi ke WebP 80%
@@ -272,7 +320,7 @@ export async function GET(request: Request) {
     // 7. Update terms.json di R2 (merge seed + existing R2 + D1 agar tidak pernah hilang)
     try {
       const { getGlossarySeed } = await import('@/lib/glossaryData');
-      const existing = await fetchJsonFromR2<{ id: string }[]>('data/glossary/terms.json');
+      const existing = await fetchJsonFromR2<{ id: string }[]>('data/glossary/terms.json', { noStore: true });
       const baseList = Array.isArray(existing) && existing.length > 0 ? existing : getGlossarySeed();
       const map = new Map<string, any>();
       for (const t of baseList) {

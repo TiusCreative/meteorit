@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 
     // 2. Pertahankan terms yang sudah ada di R2 (termasuk istilah AI baru & tanggal terbit asli)
     try {
-      const existingR2 = await fetchJsonFromR2<GlossaryTerm[]>('data/glossary/terms.json');
+      const existingR2 = await fetchJsonFromR2<GlossaryTerm[]>('data/glossary/terms.json', { noStore: true });
       if (Array.isArray(existingR2)) {
         for (const r2Term of existingR2) {
           if (!r2Term?.id) continue;

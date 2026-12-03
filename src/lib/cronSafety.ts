@@ -28,3 +28,9 @@ export async function shouldSkipExternalFetch(key: string, cooldownMs: number) {
     return { skip: false, lastRunAt: null, nextAllowedAt: '' };
   }
 }
+
+export async function resetExternalFetchCooldown(key: string) {
+  try {
+    await queryD1('DELETE FROM system_state WHERE key = ?', [`external-fetch-${key}`]);
+  } catch {}
+}

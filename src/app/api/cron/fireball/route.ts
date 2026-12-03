@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { uploadToR2, fetchJsonFromR2 } from '@/lib/r2Client';
 import { sendTelegramMessage } from '@/lib/telegram';
 import { getAbsoluteUrl, getSiteUrl } from '@/lib/siteUrl';
-import { shouldSkipExternalFetch } from '@/lib/cronSafety';
+import { shouldSkipExternalFetch, resetExternalFetchCooldown } from '@/lib/cronSafety';
 import { buildArticleTranslations } from '@/lib/articleLocalization';
 import { sendBroadcastNotification } from '@/lib/notifications';
 import { rebuildRSSFeedHelper } from '@/lib/rss';
@@ -134,9 +134,10 @@ export async function GET(request: Request) {
       return eb - ea;
     });
 
-    // Baca posts.json sekali di luar loop untuk mencegah pemborosan memori/CPU di Cloudflare Workers
-    const existingPosts = await fetchJsonFromR2<any[]>('data/blog/posts.json') || [];
-    const existingIdSet = new Set(existingPosts.map((p: any) => p.id));
+    // Cek duplikat via Cloudflare D1 (1 subrequest ringan, hindari download 8.8MB posts.json)
+    const { queryD1 } = await import('@/lib/d1Client');
+    const existingRes = await queryD1(`SELECT id FROM articles WHERE category IN ('Bola Api & Fireball', 'Fireball', 'Bola Api')`);
+    const existingIdSet = new Set((existingRes.results || []).map((p: any) => String(p.id)));
 
     for (const event of sorted) {
       const eventDate = new Date(event.date);
@@ -305,11 +306,17 @@ Kembalikan HANYA JSON murni tanpa pembungkus markdown.`;
     }
 
 
-    // 7. Update posts.json index in R2
-    const latestPosts = await fetchJsonFromR2<any[]>('data/blog/posts.json') || existingPosts;
-    const updatedPosts = [newArticle, ...latestPosts.filter((p: any) => p.id !== docId)];
-    updatedPosts.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-    await uploadToR2('data/blog/posts.json', JSON.stringify(updatedPosts, null, 2), 'application/json');
+    // 7. Update posts.json index in R2 (best-effort)
+    let totalArticles = existingIdSet.size + 1;
+    try {
+      const latestPosts = await fetchJsonFromR2<any[]>('data/blog/posts.json', { noStore: true }) || [];
+      const updatedPosts = [newArticle, ...latestPosts.filter((p: any) => p.id !== docId)];
+      updatedPosts.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      totalArticles = updatedPosts.length;
+      await uploadToR2('data/blog/posts.json', JSON.stringify(updatedPosts, null, 2), 'application/json');
+    } catch (postsErr) {
+      console.warn('[Cron Fireball] Best-effort posts.json update skipped:', postsErr);
+    }
 
     // Rebuild RSS
     await rebuildRSSFeedHelper();
@@ -338,7 +345,6 @@ Kembalikan HANYA JSON murni tanpa pembungkus markdown.`;
       imageUrl: newArticle.image
     });
 
-    const totalArticles = updatedPosts.length;
     const successMsg = `📢 <b>LAPORAN CRON FIREBALL OTOMATIS</b>\n\n` +
       `🟢 <b>Status:</b> Sukses Rilis\n` +
       `📝 <b>Artikel Baru:</b> "${newArticle.title}"\n` +
@@ -363,6 +369,7 @@ Kembalikan HANYA JSON murni tanpa pembungkus markdown.`;
 
   } catch (error) {
     console.error('[Cron Fireball] Error:', error);
+    await resetExternalFetchCooldown('jpl-fireball');
 
     const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '5429818332';
     const failMsg = `⚠️ <b>LAPORAN CRON FIREBALL GAGAL</b>\n\n` +
