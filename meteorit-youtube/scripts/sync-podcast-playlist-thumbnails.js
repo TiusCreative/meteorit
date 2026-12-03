@@ -26,7 +26,8 @@ const args = Object.fromEntries(
   })
 );
 
-const PLAYLIST_ID = args.playlist || 'PLdy8efOO8Zu8';
+const DEFAULT_PLAYLISTS = ['PLdy8efOO8Zu8', 'PLIxFsHQZ1MDM'];
+const PLAYLIST_IDS = args.playlist ? [args.playlist] : DEFAULT_PLAYLISTS;
 const LIMIT = args.limit ? parseInt(args.limit, 10) : 140;
 const DRY_RUN = args['dry-run'] === 'true';
 const CHECKPOINT_KEY = 'data/podcast/yt-playlist-thumb-checkpoint.json';
@@ -66,12 +67,13 @@ async function listAllPlaylistVideos(playlistId) {
 }
 
 async function main() {
-  console.log(`\n=== Sync YouTube Podcast Playlist (${PLAYLIST_ID}) Thumbnails (limit=${LIMIT}, dryRun=${DRY_RUN}) ===\n`);
-  const [episodes, playlistVideos, checkpointRaw] = await Promise.all([
+  console.log(`\n=== Sync YouTube Podcast Playlists (${PLAYLIST_IDS.join(', ')}) Thumbnails (limit=${LIMIT}, dryRun=${DRY_RUN}) ===\n`);
+  const [episodes, checkpointRaw, ...lists] = await Promise.all([
     fetchJsonFromR2('data/podcast/episodes.json'),
-    listAllPlaylistVideos(PLAYLIST_ID),
     fetchJsonFromR2(CHECKPOINT_KEY),
+    ...PLAYLIST_IDS.map((pid) => listAllPlaylistVideos(pid)),
   ]);
+  const playlistVideos = lists.flat();
 
   const checkpoint = checkpointRaw || { completedVideoIds: {}, updatedAt: null };
   const epByTitle = new Map();
@@ -160,3 +162,4 @@ main().catch((err) => {
   console.error('Fatal:', err);
   process.exit(1);
 });
+
